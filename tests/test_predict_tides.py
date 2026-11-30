@@ -1,57 +1,43 @@
+import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.predict_tides import find_windows, load_observations, select_time_basis
+from scripts.predict_tides import build_forecast
 
 
-class ParseObservationsTests(unittest.TestCase):
-    def test_blank_and_sentinel_values_are_excluded(self):
-        content = (
-            "Date and Time\tRaglan Wharf\n"
-            "01/07/2008 @ 13:05:00\t-1.166\n"
-            "01/07/2008 @ 13:06:00\t\n"
-            "01/07/2008 @ 13:07:00\t2.01166e-007\n"
-            "01/07/2008 @ 13:08:00\t-1.2\n"
-        )
+class ClegganDataTests(unittest.TestCase):
+    def test_converts_utc_times_and_preserves_samples_and_events_across_months(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "sample.txt"
-            path.write_text(content, encoding="utf-8")
-            times, levels, stats = load_observations(path)
+            root = Path(directory)
+            series = root / "series.csv"
+            events = root / "events.csv"
+            series.write_text(
+                "time,tide_m\n2026-07-31 23:45:00,-0.5\n"
+                "2026-08-01 00:00:00,0.5\n", encoding="utf-8"
+            )
+            events.write_text(
+                "time,type,tide_m\n2026-07-31 23:50:00,low,-0.6\n", encoding="utf-8"
+            )
+            manifest = build_forecast(root / "out", series, events)
+            first, second = manifest["forecast"]["chunks"]
+            self.assertEqual(second["start_ms"] - first["end_ms"], 900_000)
+            self.assertEqual(manifest["threshold_m"], 0)
+            self.assertEqual(json.loads((root / "out" / first["file"]).read_text())["levels_m"], [-0.5])
+            self.assertEqual(json.loads((root / "out" / "events.json").read_text())["events"][0]["time"],
+                             "2026-07-31T23:50:00+00:00")
 
-        self.assertEqual(len(times), 2)
-        self.assertEqual(levels, [-1.166, -1.2])
-        self.assertEqual(stats, {"rows": 4, "missing": 1, "sentinel": 1})
-        self.assertEqual(times[0].tzinfo, timezone.utc)
-
-
-class SailWindowTests(unittest.TestCase):
-    def test_interpolates_both_threshold_crossings(self):
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        times = [start, start.replace(minute=1), start.replace(minute=2), start.replace(minute=3)]
-        windows = find_windows(times, [0.0, 1.0, 2.0, 0.0], threshold=1.0)
-
-        self.assertEqual(len(windows), 1)
-        self.assertEqual(windows[0]["start"], times[1].isoformat())
-        self.assertEqual(windows[0]["end"], (start.replace(minute=2) + (times[3] - times[2]) / 2).isoformat())
-
-
-class TimeBasisSelectionTests(unittest.TestCase):
-    def test_prefers_metservice_extrema_time_match_over_ambiguous_tide_direction(self):
-        scores = {
-            "UTC": {"mean_absolute_error_minutes": 33.0},
-            "NZST": {"mean_absolute_error_minutes": 5.0},
-        }
-        directions = {
-            "UTC": {"falling_tide": True},
-            "NZST": {"falling_tide": True},
-        }
-
-        basis, reason = select_time_basis(scores, directions)
-
-        self.assertEqual(basis, "NZST")
-        self.assertIn("MetService event times match NZST", reason)
+    def test_rejects_gaps_and_invalid_event_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            series, events = root / "series.csv", root / "events.csv"
+            events.write_text("time,type,tide_m\n2026-01-01 00:00:00,unknown,0\n", encoding="utf-8")
+            series.write_text("time,tide_m\n2026-01-01 00:00:00,0\n2026-01-01 00:30:00,1\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not continuous"):
+                build_forecast(root / "out", series, events)
+            series.write_text("time,tide_m\n2026-01-01 00:00:00,0\n2026-01-01 00:15:00,1\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "event type"):
+                build_forecast(root / "out", series, events)
 
 
 if __name__ == "__main__":

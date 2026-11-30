@@ -8,7 +8,8 @@
     "dev": "vite --host 0.0.0.0",
     "prebuild": "python ../scripts/predict_tides.py --output public/data",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --experimental-strip-types --test src/tide.test.mjs"
   },
   "dependencies": {
     "echarts": "6.1.0",

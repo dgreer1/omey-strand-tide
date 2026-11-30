@@ -12,6 +12,7 @@
   } from "echarts/components";
   import type { ECharts, EChartsOption } from "echarts/core";
   import { CanvasRenderer } from "echarts/renderers";
+  import { findWindows, type Point, type TideWindow } from "./tide";
 
   use([
     LineChart,
@@ -24,44 +25,22 @@
     CanvasRenderer,
   ]);
 
-  const timezone = "Pacific/Auckland";
+  const timezone = "Europe/Dublin";
   const baseUrl = import.meta.env.BASE_URL;
 
   interface Chunk {
     file: string;
     start_ms: number;
-    count: number;
     end_ms: number;
   }
 
   interface Manifest {
     timezone: string;
-    level_units: string;
     threshold_m: number;
-    validation: {
-      rmse_m: number;
-    };
-    model: {
-      source_time_basis: string;
-      time_basis_diagnostic: {
-        metservice_reference: {
-          events: number;
-          mean_absolute_error_minutes: {
-            UTC: { mean_absolute_error_minutes: number };
-            NZST: { mean_absolute_error_minutes: number };
-          };
-        };
-        selection_reason: string;
-      };
-      calibration: {
-        time_local: string;
-        predicted_level_m: number;
-        falling_tide: boolean;
-      };
-    };
     forecast: {
       start_ms: number;
       end_ms: number;
+      resolution_minutes: number;
       chunks: Chunk[];
     };
   }
@@ -78,27 +57,19 @@
     levels_m: number[];
   }
 
-  interface Point {
-    time: number;
-    level: number;
-  }
-
-  interface SailWindow {
+  interface CrossingSlot {
     start: number;
-    end: number;
-  }
-
-  interface SailingSlot {
-    start: number;
-    high: number;
+    low: number;
     end: number;
     durationMinutes: number;
+    startKnown: boolean;
+    endKnown: boolean;
   }
 
-  interface SailingDay {
+  interface CrossingDay {
     key: string;
     label: string;
-    slots: SailingSlot[];
+    slots: CrossingSlot[];
   }
 
   interface TideReferenceLine {
@@ -111,19 +82,19 @@
   let chart: ECharts | undefined;
   let manifest: Manifest | undefined;
   let events: TideEvent[] = [];
-  let selectedDay = todayInRaglan();
+  let selectedDay = todayInIreland();
   let daysToShow = 3;
   let loading = true;
   let errorMessage = "";
   let visiblePoints: Point[] = [];
   let visibleEvents: TideEvent[] = [];
-  let sailWindows: SailWindow[] = [];
-  let sailingDays: SailingDay[] = [];
+  let crossingDays: CrossingDay[] = [];
   let referenceLines: TideReferenceLine[] = [];
   let nowMs = Date.now();
   const chunkCache = new Map<string, Promise<TideChunk>>();
+  let refreshId = 0;
 
-  function todayInRaglan(): string {
+  function todayInIreland(): string {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   }
 
@@ -175,7 +146,7 @@
   }
 
   function formatDateLabel(dateText: string): string {
-    return new Intl.DateTimeFormat("en-NZ", {
+    return new Intl.DateTimeFormat("en-IE", {
       timeZone: timezone,
       weekday: "long",
       day: "numeric",
@@ -185,7 +156,7 @@
 
   function formatTime(value: number | string, includeDate = false): string {
     const date = new Date(value);
-    return new Intl.DateTimeFormat("en-NZ", {
+    return new Intl.DateTimeFormat("en-IE", {
       timeZone: timezone,
       ...(includeDate ? { weekday: "short", day: "numeric", month: "short" } : {}),
       hour: "numeric",
@@ -194,12 +165,12 @@
     }).format(date);
   }
 
-  function formatSlotTime(value: number, highDay: string): string {
-    return localDateKey(value) === highDay ? formatTime(value) : formatTime(value, true);
+  function formatSlotTime(value: number, lowDay: string): string {
+    return localDateKey(value) === lowDay ? formatTime(value) : formatTime(value, true);
   }
 
   function formatAxisTime(value: number): string {
-    return new Intl.DateTimeFormat("en-NZ", {
+    return new Intl.DateTimeFormat("en-IE", {
       timeZone: timezone,
       ...(daysToShow > 1 ? { day: "numeric", month: "short" } : {}),
       hour: "numeric",
@@ -213,6 +184,9 @@
       request = fetch(`${baseUrl}data/${chunk.file}`).then((response) => {
         if (!response.ok) throw new Error(`Could not load forecast data (${response.status}).`);
         return response.json() as Promise<TideChunk>;
+      }).catch((error: unknown) => {
+        chunkCache.delete(chunk.file);
+        throw error;
       });
       chunkCache.set(chunk.file, request);
     }
@@ -236,49 +210,28 @@
     return points;
   }
 
-  function findWindows(points: Point[], threshold: number): SailWindow[] {
-    const windows: SailWindow[] = [];
-    let start = points[0]?.level >= threshold ? points[0].time : undefined;
-
-    for (let index = 1; index < points.length; index += 1) {
-      const previous = points[index - 1];
-      const current = points[index];
-      if (previous.level < threshold && current.level >= threshold) {
-        const fraction = (threshold - previous.level) / (current.level - previous.level);
-        start = previous.time + fraction * (current.time - previous.time);
-      } else if (previous.level >= threshold && current.level < threshold && start !== undefined) {
-        const fraction = (threshold - previous.level) / (current.level - previous.level);
-        const end = previous.time + fraction * (current.time - previous.time);
-        windows.push({ start, end });
-        start = undefined;
-      }
-    }
-    if (start !== undefined && points.length) {
-      windows.push({ start, end: points[points.length - 1].time });
-    }
-    return windows;
-  }
-
-  function makeSailingDays(highTides: TideEvent[], windows: SailWindow[]): SailingDay[] {
-    const days = new Map<string, SailingDay>();
-    for (const event of highTides) {
-      if (event.type !== "high") continue;
-      const high = new Date(event.time).getTime();
-      const window = windows.find((candidate) => candidate.start <= high && high <= candidate.end);
+  function makeCrossingDays(lowTides: TideEvent[], windows: TideWindow[]): CrossingDay[] {
+    const days = new Map<string, CrossingDay>();
+    for (const event of lowTides) {
+      if (event.type !== "low") continue;
+      const low = new Date(event.time).getTime();
+      const window = windows.find((candidate) => candidate.start <= low && low <= candidate.end);
       if (!window) continue;
 
-      const key = localDateKey(high);
+      const key = localDateKey(low);
       let day = days.get(key);
       if (!day) {
         const label = formatDateLabel(key);
-        day = { key, label: key === todayInRaglan() ? `Today · ${label}` : label, slots: [] };
+        day = { key, label: key === todayInIreland() ? `Today · ${label}` : label, slots: [] };
         days.set(key, day);
       }
       day.slots.push({
         start: window.start,
-        high,
+        low,
         end: window.end,
         durationMinutes: Math.round((window.end - window.start) / 60_000),
+        startKnown: window.startKnown,
+        endKnown: window.endKnown,
       });
     }
     return [...days.values()];
@@ -318,9 +271,7 @@
     const targetCount = Math.max(300, ((chart?.getWidth() ?? 0) - 80) * 2);
     const stride = Math.ceil(points.length / targetCount);
     const indices = new Set<number>([0, points.length - 1]);
-    if (daysToShow <= 7 || (chart?.getWidth() ?? 0) > 700) {
-      for (let index = 0; index < points.length; index += stride) indices.add(index);
-    }
+    for (let index = 0; index < points.length; index += stride) indices.add(index);
 
     for (let index = 1; index < points.length; index += 1) {
       const previous = points[index - 1].level;
@@ -332,7 +283,8 @@
     }
 
     for (const event of visibleEvents) {
-      const index = Math.round((new Date(event.time).getTime() - points[0].time) / 60_000);
+      const step = (points[1]?.time ?? points[0].time) - points[0].time;
+      const index = Math.round((new Date(event.time).getTime() - points[0].time) / step);
       if (index >= 0 && index < points.length) indices.add(index);
     }
 
@@ -352,9 +304,9 @@
       label: { position: event.type === "high" ? "top" : "bottom" },
     }));
     const thresholdData = chartPoints.map((point) => [point.time, manifest.threshold_m]);
-    const aboveThresholdData = chartPoints.map((point) => [
+    const belowThresholdData = chartPoints.map((point) => [
       point.time,
-      Math.max(point.level - manifest.threshold_m, 0),
+      Math.min(point.level - manifest.threshold_m, 0),
     ]);
     let minLevel = manifest.threshold_m;
     let maxLevel = manifest.threshold_m;
@@ -392,7 +344,7 @@
       },
       yAxis: {
         type: "value",
-        name: "Water level (m)",
+        name: "Water level (m MSL)",
         min: minLevel - levelPadding,
         max: maxLevel + levelPadding,
         splitNumber: 5,
@@ -416,10 +368,10 @@
             data: [
               {
                 yAxis: manifest.threshold_m,
-                name: "Grounding level",
+                name: "Crossing threshold",
                 lineStyle: { color: "#c35b3b", type: "dashed", width: 2 },
                 label: {
-                  formatter: `Float threshold ${manifest.threshold_m.toFixed(2)} m`,
+                  formatter: `Threshold ${manifest.threshold_m.toFixed(2)} m`,
                   position: "insideStartTop",
                 },
               },
@@ -455,7 +407,7 @@
           name: "Threshold baseline",
           type: "line",
           z: 1,
-          stack: "above-threshold",
+          stack: "below-threshold",
           showSymbol: false,
           data: thresholdData,
           lineStyle: { opacity: 0 },
@@ -464,12 +416,12 @@
           tooltip: { show: false },
         },
         {
-          name: "Water above threshold",
+          name: "Water below threshold",
           type: "line",
           z: 2,
-          stack: "above-threshold",
+          stack: "below-threshold",
           showSymbol: false,
-          data: aboveThresholdData,
+          data: belowThresholdData,
           lineStyle: { opacity: 0 },
           areaStyle: { color: "rgba(97, 159, 104, 0.30)" },
           silent: true,
@@ -482,6 +434,7 @@
 
   async function refreshChart(): Promise<void> {
     if (!manifest) return;
+    const requestId = ++refreshId;
     loading = true;
     errorMessage = "";
     try {
@@ -490,28 +443,33 @@
       const endDay = addCalendarDays(selectedDay, daysToShow);
       const start = localDateToUtc(selectedDay);
       const end = localDateToUtc(endDay);
+      const stepMs = manifest.forecast.resolution_minutes * 60_000;
+      if (start < manifest.forecast.start_ms || end - stepMs > manifest.forecast.end_ms) {
+        throw new Error("The selected date range is outside the supplied Cleggan tide data.");
+      }
       const windowStart = Math.max(manifest.forecast.start_ms, start - 86_400_000);
       const windowEnd = Math.min(manifest.forecast.end_ms, end + 86_400_000);
       const [chartPoints, windowPoints] = await Promise.all([
         loadRange(start, end),
         loadRange(windowStart, windowEnd),
       ]);
+      if (requestId !== refreshId) return;
       visiblePoints = chartPoints;
       visibleEvents = events.filter((event) => {
         const eventTime = new Date(event.time).getTime();
-        return eventTime >= start && eventTime <= end;
+        return eventTime >= start && eventTime < end;
       });
-      sailWindows = findWindows(windowPoints, manifest.threshold_m);
-      sailingDays = makeSailingDays(visibleEvents, sailWindows);
+      crossingDays = makeCrossingDays(visibleEvents, findWindows(windowPoints, manifest.threshold_m));
       referenceLines = getReferenceLines(start, daysToShow);
       if (!visiblePoints.length) {
-        errorMessage = "This date is outside the generated forecast. Choose a date within the next year.";
+        errorMessage = "No tide data is available for this date range.";
       }
       renderChart();
     } catch (error) {
+      if (requestId !== refreshId) return;
       errorMessage = error instanceof Error ? error.message : "Could not load the tide forecast.";
     } finally {
-      loading = false;
+      if (requestId === refreshId) loading = false;
     }
   }
 
@@ -553,33 +511,40 @@
 </script>
 
 <svelte:head>
-  <title>Lorenzen Bay Tide &amp; Mooring Planner</title>
-  <meta name="description" content="Tide predictions and return windows for Lorenzen Bay, Raglan." />
+  <title>Omey Strand Tide Planner</title>
+  <meta name="description" content="Cleggan tide predictions and low-water windows for Omey Strand." />
 </svelte:head>
 
 <main class="page-shell">
   <header class="masthead">
-    <div class="brand-mark" aria-hidden="true">LB</div>
+    <div class="brand-mark" aria-hidden="true">OS</div>
     <div>
-      <p class="eyebrow">Raglan Harbour · Aotearoa New Zealand</p>
-      <h1>Lorenzen Bay <span>Tide planner</span></h1>
+      <p class="eyebrow">Near Cleggan · County Galway</p>
+      <h1>Omey Strand <span>Tide planner</span></h1>
     </div>
     <div class="clock-card">
-      <span>Raglan local time</span>
+      <span>Irish local time</span>
       <strong>{formatTime(nowMs, true)}</strong>
     </div>
   </header>
+
+  <aside class="safety-notice">
+    <strong>These are not safe crossing times.</strong> The 0 m MSL threshold is provisional and
+    has not been verified against the strand. Tides at Omey may differ from Cleggan; weather,
+    waves and other conditions can change water levels. Check local guidance and current conditions,
+    allow a generous safety margin, and never rely on this planner alone.
+  </aside>
 
   {#if manifest}
     <section class="planner-card" aria-labelledby="schedule-title">
       <div class="planner-toolbar">
         <div>
-          <p class="eyebrow">Mooring schedule</p>
+          <p class="eyebrow">Predicted low-water periods</p>
           <h2 id="schedule-title">
-            {#if daysToShow === 1 && selectedDay === todayInRaglan()}
-              Today's sailing windows
+            {#if daysToShow === 1 && selectedDay === todayInIreland()}
+              Today's low-water windows
             {:else}
-              Sailing windows
+              Low-water windows
             {/if}
           </h2>
           <p class="range-caption">
@@ -604,28 +569,29 @@
         <p class="schedule-message">Loading today's tide windows…</p>
       {:else if errorMessage}
         <p class="schedule-message error-message" role="alert">{errorMessage}</p>
-      {:else if sailingDays.length}
+      {:else if crossingDays.length}
+        <p class="range-caption">Grouped by the date of low tide; window times are estimates, not crossing advice.</p>
         <div class="table-wrap">
           <table class="schedule-table">
             <thead>
               <tr>
-                <th scope="col">Leave mooring</th>
-                <th scope="col">High tide</th>
-                <th scope="col">Back by</th>
-                <th scope="col">Time off mooring</th>
+                <th scope="col">Below 0 m from</th>
+                <th scope="col">Low tide</th>
+                <th scope="col">Above 0 m after</th>
+                <th scope="col">Duration</th>
               </tr>
             </thead>
-            {#each sailingDays as day (day.key)}
+            {#each crossingDays as day (day.key)}
               <tbody>
                 <tr class="day-row">
                   <th colspan="4" scope="rowgroup">{day.label}</th>
                 </tr>
                 {#each day.slots as slot}
                   <tr class="sailing-row">
-                    <td data-label="Leave mooring">{formatSlotTime(slot.start, day.key)}</td>
-                    <td data-label="High tide">{formatSlotTime(slot.high, day.key)}</td>
-                    <td data-label="Back by">{formatSlotTime(slot.end, day.key)}</td>
-                    <td data-label="Time off mooring">{formatDuration(slot.durationMinutes)}</td>
+                    <td data-label="Below 0 m from">{slot.startKnown ? formatSlotTime(slot.start, day.key) : "Outside data"}</td>
+                    <td data-label="Low tide">{formatSlotTime(slot.low, day.key)}</td>
+                    <td data-label="Above 0 m after">{slot.endKnown ? formatSlotTime(slot.end, day.key) : "Outside data"}</td>
+                    <td data-label="Duration">{slot.startKnown && slot.endKnown ? formatDuration(slot.durationMinutes) : "Unavailable"}</td>
                   </tr>
                 {/each}
               </tbody>
@@ -633,7 +599,7 @@
           </table>
         </div>
       {:else}
-        <p class="schedule-message">No above-threshold window contains a high tide in this date range.</p>
+        <p class="schedule-message">No low tides with a predicted window at or below 0 m in this date range.</p>
       {/if}
     </section>
   {/if}
@@ -641,15 +607,15 @@
   <section class="graph-card" aria-labelledby="chart-title">
     <div class="graph-heading">
       <div>
-        <p class="eyebrow">One-minute harmonic prediction</p>
+        <p class="eyebrow">Cleggan tide predictions</p>
         <h2 id="chart-title">Tide level</h2>
-        <p class="range-caption">Green shading is only the water above the float threshold. Neap and spring lines use the next 30 days of predictions.</p>
+        <p class="range-caption">Green shading shows levels at or below the provisional 0 m MSL threshold. Neap and spring lines use available predictions over the next 30 days.</p>
       </div>
     </div>
     <div class="legend" aria-label="Chart legend">
       <span><i class="legend-line"></i> Predicted tide</span>
-      <span><i class="legend-window"></i> Above threshold</span>
-      <span><i class="legend-threshold"></i> Float threshold</span>
+      <span><i class="legend-window"></i> At or below threshold</span>
+      <span><i class="legend-threshold"></i> 0 m MSL threshold</span>
       <span><i class="legend-reference"></i> Neap / spring levels</span>
       <span><i class="legend-now"></i> Current time</span>
     </div>
@@ -663,13 +629,10 @@
   {#if manifest}
     <footer>
       <p>
-        UTide predictions use the Raglan Wharf record and fixed NZST source timestamps, then display in
-        Pacific/Auckland time. The estimated float threshold is {manifest.threshold_m.toFixed(2)} m,
-        calibrated from the reported grounding at {formatTime(manifest.model.calibration.time_local, true)}.
-        Levels are treated as metres; the source vertical datum is unspecified. The 45-day validation
-        RMSE was {manifest.validation.rmse_m.toFixed(2)} m. MetService event-time mean error:
-        {manifest.model.time_basis_diagnostic.metservice_reference.mean_absolute_error_minutes.UTC.mean_absolute_error_minutes.toFixed(1)} min (UTC) versus
-        {manifest.model.time_basis_diagnostic.metservice_reference.mean_absolute_error_minutes.NZST.mean_absolute_error_minutes.toFixed(1)} min (NZST).
+        Supplied Cleggan predictions are in metres relative to mean sea level (MSL). The source
+        timestamps are assumed to be UTC and displayed in Irish local time, including daylight
+        saving. Windows are interpolated from 15-minute samples; low tide times come from the
+        supplied high/low file. The data ends on 31 December 2030.
       </p>
     </footer>
   {/if}

@@ -118,6 +118,17 @@ h1 span {
   box-shadow: 0 10px 32px rgba(30, 71, 79, 0.055);
 }
 
+.safety-notice {
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border: 1px solid #e8bb82;
+  border-radius: 12px;
+  color: #704018;
+  background: #fff6e8;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
 .planner-card {
   padding: 20px 22px 18px;
 }
