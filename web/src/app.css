@@ -1,7 +1,7 @@
 :root {
-  font-family: "Segoe UI", "Aptos", sans-serif;
-  color: #17333d;
-  background: #edf4f3;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  color: #263d50;
+  background: #f2f0e9;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -17,9 +17,7 @@
 body {
   min-width: 320px;
   margin: 0;
-  background:
-    radial-gradient(ellipse at 82% -15%, rgba(119, 191, 181, 0.25), transparent 40rem),
-    #edf4f3;
+  background: #f2f0e9;
 }
 
 button,
@@ -42,22 +40,17 @@ select {
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
   width: 52px;
   height: 52px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  border-radius: 17px;
-  color: #f3fbfa;
-  background: #0c5965;
-  box-shadow: 0 8px 18px rgba(11, 64, 74, 0.16);
-  font-weight: 800;
-  letter-spacing: -0.07em;
+  flex: 0 0 auto;
+  box-shadow: 0 8px 18px rgba(25, 45, 64, 0.16);
+  border-radius: 21%;
 }
 
 .eyebrow {
   margin: 0 0 6px;
-  color: #607c84;
+  color: #5b6d7b;
   font-size: 0.69rem;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -74,18 +67,18 @@ p {
 h1,
 h2,
 h3 {
-  font-family: "Segoe UI", "Aptos", sans-serif;
+  font-family: Georgia, "Times New Roman", serif;
 }
 
 h1 {
   margin: 0;
-  color: #102f3a;
+  color: #203b54;
   font-size: clamp(1.45rem, 3vw, 2rem);
-  letter-spacing: -0.055em;
+  letter-spacing: -0.025em;
 }
 
 h1 span {
-  color: #64828a;
+  color: #657587;
   font-weight: 500;
 }
 
@@ -94,28 +87,28 @@ h1 span {
   gap: 4px;
   margin-left: auto;
   padding: 10px 14px;
-  border: 1px solid #d6e4e3;
+  border: 1px solid #d8dfe2;
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.72);
   text-align: right;
 }
 
 .clock-card span {
-  color: #69818a;
+  color: #5d6e7c;
   font-size: 0.72rem;
 }
 
 .clock-card strong {
-  color: #123b47;
+  color: #203b54;
   font-size: 0.92rem;
 }
 
 .planner-card,
 .graph-card {
-  border: 1px solid #dbe7e5;
+  border: 1px solid #dedfdc;
   border-radius: 18px;
   background: #fff;
-  box-shadow: 0 10px 32px rgba(30, 71, 79, 0.055);
+  box-shadow: 0 10px 32px rgba(38, 51, 61, 0.055);
 }
 
 .safety-notice {
@@ -132,9 +125,9 @@ h1 span {
 .allowance-info {
   margin-top: 16px;
   padding: 12px 14px;
-  border: 1px solid #d6e4e3;
+  border: 1px solid #d8dfe2;
   border-radius: 10px;
-  color: #35565e;
+  color: #40586a;
   font-size: 0.84rem;
   line-height: 1.5;
 }
@@ -174,14 +167,14 @@ h1 span {
 .planner-toolbar h2,
 .graph-heading h2 {
   margin: 0;
-  color: #123b47;
+  color: #203b54;
   font-size: clamp(1.2rem, 2vw, 1.55rem);
-  letter-spacing: -0.045em;
+  letter-spacing: -0.015em;
 }
 
 .range-caption {
   margin: 5px 0 0;
-  color: #71858a;
+  color: #586b78;
   font-size: 0.78rem;
   line-height: 1.45;
 }
@@ -195,7 +188,7 @@ h1 span {
 .controls label {
   display: grid;
   gap: 5px;
-  color: #6b8288;
+  color: #586b78;
   font-size: 0.7rem;
   font-weight: 600;
 }
@@ -203,10 +196,10 @@ h1 span {
 .controls input {
   min-height: 39px;
   padding: 0 10px;
-  border: 1px solid #d4e0e0;
+  border: 1px solid #cfd8dc;
   border-radius: 9px;
-  color: #17333d;
-  background: #fbfdfd;
+  color: #263d50;
+  background: #fafbfb;
 }
 
 .controls input[type="date"] {
@@ -231,7 +224,7 @@ h1 span {
 
 .schedule-table thead th {
   padding: 10px 14px;
-  color: #6b8288;
+  color: #586b78;
   font-size: 0.7rem;
   font-weight: 700;
   text-align: left;
@@ -246,9 +239,9 @@ h1 span {
 
 .schedule-table tbody .day-row th {
   padding: 10px 14px;
-  border-top: 1px solid #e8eeee;
-  color: #1a5863;
-  background: #f2f8f7;
+  border-top: 1px solid #e6e9e9;
+  color: #294d6a;
+  background: #eef2f3;
   font-size: 0.82rem;
   font-weight: 700;
   text-align: left;
@@ -260,8 +253,8 @@ h1 span {
 
 .schedule-table .sailing-row td {
   padding: 13px 14px;
-  border-bottom: 1px solid #edf1f1;
-  color: #244650;
+  border-bottom: 1px solid #eceeed;
+  color: #344c5e;
   font-size: 0.9rem;
   white-space: nowrap;
 }
@@ -272,7 +265,7 @@ h1 span {
 
 .schedule-table .sailing-row td:first-child,
 .schedule-table .sailing-row td:nth-child(3) {
-  color: #087e8b;
+  color: #315f85;
   font-weight: 700;
 }
 
@@ -280,8 +273,8 @@ h1 span {
   margin: 0;
   padding: 18px 14px;
   border-radius: 11px;
-  color: #58727a;
-  background: #f4f8f7;
+  color: #526977;
+  background: #f1f4f4;
   font-size: 0.88rem;
 }
 
@@ -311,7 +304,7 @@ h1 span {
   flex-wrap: wrap;
   gap: 15px;
   margin: 16px 0 6px;
-  color: #60777e;
+  color: #536978;
   font-size: 0.73rem;
 }
 
@@ -329,12 +322,12 @@ h1 span {
 }
 
 .legend-line {
-  background: #087e8b;
+  background: #315f85;
 }
 
 .legend-window {
   height: 10px !important;
-  background: rgba(97, 159, 104, 0.38);
+  background: rgba(194, 169, 113, 0.48);
 }
 
 .legend-threshold {
@@ -342,7 +335,7 @@ h1 span {
 }
 
 .legend-reference {
-  background: repeating-linear-gradient(90deg, #4b8c91 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(90deg, #71879a 0 2px, transparent 2px 5px);
 }
 
 .legend-now {
@@ -368,7 +361,7 @@ h1 span {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  color: #5c7379;
+  color: #536978;
   background: rgba(255, 255, 255, 0.86);
   text-align: center;
 }
@@ -380,7 +373,7 @@ h1 span {
 footer {
   max-width: 900px;
   margin: 14px auto 0;
-  color: #74888d;
+  color: #5d6e7c;
   font-size: 0.73rem;
   line-height: 1.55;
   text-align: center;
@@ -421,7 +414,7 @@ footer p {
   .brand-mark {
     width: 42px;
     height: 42px;
-    border-radius: 13px;
+    border-radius: 21%;
   }
 
   .clock-card {
@@ -486,7 +479,7 @@ footer p {
   .schedule-table .sailing-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    border: 1px solid #e4eceb;
+    border: 1px solid #e3e7e7;
     border-top: 0;
     background: #fff;
   }
@@ -501,7 +494,7 @@ footer p {
     flex-direction: column;
     gap: 5px;
     padding: 10px;
-    border-bottom: 1px solid #edf1f1;
+    border-bottom: 1px solid #eceeed;
     font-size: 0.84rem;
     text-align: left;
     white-space: normal;
@@ -509,7 +502,7 @@ footer p {
 
   .schedule-table .sailing-row td::before {
     content: attr(data-label);
-    color: #71858a;
+    color: #586b78;
     font-size: 0.67rem;
     font-weight: 600;
     letter-spacing: 0.03em;

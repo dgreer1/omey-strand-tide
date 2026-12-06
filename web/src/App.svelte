@@ -219,7 +219,7 @@
     return [
       { name: "Spring high", level: Math.max(...highs), color: "#b86f36" },
       { name: "Neap high", level: Math.min(...highs), color: "#d19a43" },
-      { name: "Neap low", level: Math.max(...lows), color: "#4b8c91" },
+      { name: "Neap low", level: Math.max(...lows), color: "#71879a" },
       { name: "Spring low", level: Math.min(...lows), color: "#35677d" },
     ];
   }
@@ -259,7 +259,7 @@
       name: event.type === "high" ? "High" : "Low",
       coord: [new Date(event.time).getTime(), event.level_m],
       value: event.type === "high" ? "High" : "Low",
-      itemStyle: { color: event.type === "high" ? "#f5a85d" : "#71c7cf" },
+      itemStyle: { color: event.type === "high" ? "#dfa96e" : "#a8bfce" },
       label: { position: event.type === "high" ? "top" : "bottom" },
     }));
     const belowThresholdData = chartPoints.map((point) => [
@@ -307,7 +307,7 @@
         max: maxLevel + levelPadding,
         splitNumber: 5,
         axisLabel: { formatter: (value: number) => value.toFixed(1) },
-        splitLine: { lineStyle: { color: "#e5edf0" } },
+        splitLine: { lineStyle: { color: "#e4e6e5" } },
       },
       dataZoom: [
         { type: "inside", xAxisIndex: 0, filterMode: "none" },
@@ -320,7 +320,7 @@
           z: 3,
           showSymbol: false,
           data: chartPoints.map((point) => [point.time, point.level]),
-          lineStyle: { color: "#087e8b", width: 2.5 },
+          lineStyle: { color: "#315f85", width: 2.5 },
           markLine: {
             symbol: ["none", "none"],
             data: [
@@ -368,7 +368,7 @@
           showSymbol: false,
           data: belowThresholdData,
           lineStyle: { opacity: 0 },
-          areaStyle: { color: "rgba(97, 159, 104, 0.30)", origin: manifest.threshold_m },
+          areaStyle: { color: "rgba(194, 169, 113, 0.40)", origin: manifest.threshold_m },
           silent: true,
           tooltip: { show: false },
         },
@@ -468,7 +468,7 @@
 
 <main class="page-shell">
   <header class="masthead">
-    <div class="brand-mark" aria-hidden="true">OS</div>
+    <img class="brand-mark" src={`${baseUrl}omey-icon.svg`} alt="" aria-hidden="true" />
     <div>
       <p class="eyebrow">Near Cleggan · County Galway</p>
       <h1>Omey Strand <span>Tide planner</span></h1>
@@ -576,7 +576,7 @@
       <div>
         <p class="eyebrow">Cleggan tide predictions</p>
         <h2 id="chart-title">Tide level</h2>
-        <p class="range-caption">Green shading shows predicted tide below the adjusted level. Neap and spring lines use available predictions over the next 30 days.</p>
+        <p class="range-caption">Sand-coloured shading shows predicted tide below the adjusted level. Neap and spring lines use available predictions over the next 30 days.</p>
       </div>
     </div>
     <div class="legend" aria-label="Chart legend">
