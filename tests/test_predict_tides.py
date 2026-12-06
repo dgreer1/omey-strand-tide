@@ -22,7 +22,7 @@ class ClegganDataTests(unittest.TestCase):
             manifest = build_forecast(root / "out", series, events)
             first, second = manifest["forecast"]["chunks"]
             self.assertEqual(second["start_ms"] - first["end_ms"], 900_000)
-            self.assertEqual(manifest["threshold_m"], 0)
+            self.assertEqual(manifest["threshold_m"], 0.63)
             self.assertEqual(json.loads((root / "out" / first["file"]).read_text())["levels_m"], [-0.5])
             self.assertEqual(json.loads((root / "out" / "events.json").read_text())["events"][0]["time"],
                              "2026-07-31T23:50:00+00:00")

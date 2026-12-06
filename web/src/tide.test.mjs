@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { findWindows } from "./tide.ts";
 
 test("interpolates falling and rising crossings around low water", () => {
@@ -7,6 +8,38 @@ test("interpolates falling and rising crossings around low water", () => {
   assert.deepEqual(findWindows(points, 0), [
     { start: 450_000, end: 2_250_000, startKnown: true, endKnown: true },
   ]);
+});
+
+test("the provisional threshold reproduces the reported December opening and earlier closure", () => {
+  const rows = readFileSync(new URL("../../Cleggan_-10.14_53.57_tide_ts.csv", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("2026-12-05 "));
+  const points = rows.map((row) => {
+    const [time, level] = row.split(",");
+    return { time: Date.parse(`${time.replace(" ", "T")}Z`), level: Number(level) };
+  });
+  const windows = findWindows(points, 0.63);
+  const close = windows.find((window) => window.end > Date.parse("2026-12-05T12:00:00Z"));
+  const open = windows.find((window) => window.start > Date.parse("2026-12-05T14:00:00Z"));
+  assert.ok(close && open);
+  assert.ok(Math.abs(close.end - Date.parse("2026-12-05T13:01:00Z")) < 60_000);
+  assert.ok(Math.abs(open.start - Date.parse("2026-12-05T16:50:00Z")) < 60_000);
+});
+
+test("a below-threshold period can last across multiple low tides", () => {
+  const rows = readFileSync(new URL("../../Cleggan_-10.14_53.57_tide_ts.csv", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .filter((line) => /^2026-09-(19|20|21) /.test(line));
+  const points = rows.map((row) => {
+    const [time, level] = row.split(",");
+    return { time: Date.parse(`${time.replace(" ", "T")}Z`), level: Number(level) };
+  });
+  const spanning = findWindows(points, 0.63).find((window) =>
+    window.start < Date.parse("2026-09-20T00:00:00Z") &&
+    window.end > Date.parse("2026-09-21T00:00:00Z"));
+  assert.ok(spanning);
+  assert.ok(spanning.startKnown && spanning.endKnown);
+  assert.ok(spanning.end - spanning.start > 48 * 60 * 60_000);
 });
 
 test("handles exact threshold, absent windows and incomplete boundaries", () => {

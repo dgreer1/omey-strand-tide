@@ -59,7 +59,7 @@
 
   interface CrossingSlot {
     start: number;
-    low: number;
+    lows: number[];
     end: number;
     durationMinutes: number;
     startKnown: boolean;
@@ -166,7 +166,8 @@
   }
 
   function formatSlotTime(value: number, lowDay: string): string {
-    return localDateKey(value) === lowDay ? formatTime(value) : formatTime(value, true);
+    const rounded = Math.round(value / 60_000) * 60_000;
+    return localDateKey(rounded) === lowDay ? formatTime(rounded) : formatTime(rounded, true);
   }
 
   function formatAxisTime(value: number): string {
@@ -210,15 +211,11 @@
     return points;
   }
 
-  function makeCrossingDays(lowTides: TideEvent[], windows: TideWindow[]): CrossingDay[] {
+  function makeCrossingDays(windows: TideWindow[], rangeStart: number, rangeEnd: number): CrossingDay[] {
     const days = new Map<string, CrossingDay>();
-    for (const event of lowTides) {
-      if (event.type !== "low") continue;
-      const low = new Date(event.time).getTime();
-      const window = windows.find((candidate) => candidate.start <= low && low <= candidate.end);
-      if (!window) continue;
-
-      const key = localDateKey(low);
+    for (const window of windows) {
+      if (window.end <= rangeStart || window.start >= rangeEnd) continue;
+      const key = localDateKey(Math.max(window.start, rangeStart));
       let day = days.get(key);
       if (!day) {
         const label = formatDateLabel(key);
@@ -227,7 +224,12 @@
       }
       day.slots.push({
         start: window.start,
-        low,
+        lows: events
+          .filter((event) => {
+            const time = new Date(event.time).getTime();
+            return event.type === "low" && time >= window.start && time <= window.end;
+          })
+          .map((event) => new Date(event.time).getTime()),
         end: window.end,
         durationMinutes: Math.round((window.end - window.start) / 60_000),
         startKnown: window.startKnown,
@@ -303,10 +305,9 @@
       itemStyle: { color: event.type === "high" ? "#f5a85d" : "#71c7cf" },
       label: { position: event.type === "high" ? "top" : "bottom" },
     }));
-    const thresholdData = chartPoints.map((point) => [point.time, manifest.threshold_m]);
     const belowThresholdData = chartPoints.map((point) => [
       point.time,
-      Math.min(point.level - manifest.threshold_m, 0),
+      Math.min(point.level, manifest.threshold_m),
     ]);
     let minLevel = manifest.threshold_m;
     let maxLevel = manifest.threshold_m;
@@ -404,26 +405,13 @@
           },
         },
         {
-          name: "Threshold baseline",
-          type: "line",
-          z: 1,
-          stack: "below-threshold",
-          showSymbol: false,
-          data: thresholdData,
-          lineStyle: { opacity: 0 },
-          areaStyle: { opacity: 0 },
-          silent: true,
-          tooltip: { show: false },
-        },
-        {
           name: "Water below threshold",
           type: "line",
           z: 2,
-          stack: "below-threshold",
           showSymbol: false,
           data: belowThresholdData,
           lineStyle: { opacity: 0 },
-          areaStyle: { color: "rgba(97, 159, 104, 0.30)" },
+          areaStyle: { color: "rgba(97, 159, 104, 0.30)", origin: manifest.threshold_m },
           silent: true,
           tooltip: { show: false },
         },
@@ -447,19 +435,25 @@
       if (start < manifest.forecast.start_ms || end - stepMs > manifest.forecast.end_ms) {
         throw new Error("The selected date range is outside the supplied Cleggan tide data.");
       }
-      const windowStart = Math.max(manifest.forecast.start_ms, start - 86_400_000);
-      const windowEnd = Math.min(manifest.forecast.end_ms, end + 86_400_000);
-      const [chartPoints, windowPoints] = await Promise.all([
-        loadRange(start, end),
-        loadRange(windowStart, windowEnd),
-      ]);
+      let windowStart = Math.max(manifest.forecast.start_ms, start - 86_400_000);
+      let windowEnd = Math.min(manifest.forecast.end_ms, end + 86_400_000);
+      const chartPoints = await loadRange(start, end);
+      let windowPoints = await loadRange(windowStart, windowEnd);
+      while (windowPoints.length) {
+        const extendStart = windowPoints[0].level <= manifest.threshold_m && windowStart > manifest.forecast.start_ms;
+        const extendEnd = windowPoints[windowPoints.length - 1].level <= manifest.threshold_m && windowEnd < manifest.forecast.end_ms;
+        if (!extendStart && !extendEnd) break;
+        if (extendStart) windowStart = Math.max(manifest.forecast.start_ms, windowStart - 86_400_000);
+        if (extendEnd) windowEnd = Math.min(manifest.forecast.end_ms, windowEnd + 86_400_000);
+        windowPoints = await loadRange(windowStart, windowEnd);
+      }
       if (requestId !== refreshId) return;
       visiblePoints = chartPoints;
       visibleEvents = events.filter((event) => {
         const eventTime = new Date(event.time).getTime();
         return eventTime >= start && eventTime < end;
       });
-      crossingDays = makeCrossingDays(visibleEvents, findWindows(windowPoints, manifest.threshold_m));
+      crossingDays = makeCrossingDays(findWindows(windowPoints, manifest.threshold_m), start, end);
       referenceLines = getReferenceLines(start, daysToShow);
       if (!visiblePoints.length) {
         errorMessage = "No tide data is available for this date range.";
@@ -529,8 +523,8 @@
   </header>
 
   <aside class="safety-notice">
-    <strong>These are not safe crossing times.</strong> The 0 m MSL threshold is provisional and
-    has not been verified against the strand. Tides at Omey may differ from Cleggan; weather,
+    <strong>These are not safe crossing times.</strong> The 0.63 m MSL threshold is a tentative
+    estimate from one observation, not a verified strand level. Tides at Omey may differ from Cleggan; weather,
     waves and other conditions can change water levels. Check local guidance and current conditions,
     allow a generous safety margin, and never rely on this planner alone.
   </aside>
@@ -539,7 +533,7 @@
     <section class="planner-card" aria-labelledby="schedule-title">
       <div class="planner-toolbar">
         <div>
-          <p class="eyebrow">Predicted low-water periods</p>
+          <p class="eyebrow">Estimated low-water periods</p>
           <h2 id="schedule-title">
             {#if daysToShow === 1 && selectedDay === todayInIreland()}
               Today's low-water windows
@@ -570,14 +564,14 @@
       {:else if errorMessage}
         <p class="schedule-message error-message" role="alert">{errorMessage}</p>
       {:else if crossingDays.length}
-        <p class="range-caption">Grouped by the date of low tide; window times are estimates, not crossing advice.</p>
+        <p class="range-caption">Periods at or below {manifest.threshold_m.toFixed(2)} m MSL, grouped by opening date or the selected start date if already open. A period can contain multiple low tides. Times are estimates, not crossing advice.</p>
         <div class="table-wrap">
           <table class="schedule-table">
             <thead>
               <tr>
-                <th scope="col">Below 0 m from</th>
-                <th scope="col">Low tide</th>
-                <th scope="col">Above 0 m after</th>
+                <th scope="col">Estimated opening</th>
+                <th scope="col">Low tide(s)</th>
+                <th scope="col">Estimated closing</th>
                 <th scope="col">Duration</th>
               </tr>
             </thead>
@@ -588,9 +582,9 @@
                 </tr>
                 {#each day.slots as slot}
                   <tr class="sailing-row">
-                    <td data-label="Below 0 m from">{slot.startKnown ? formatSlotTime(slot.start, day.key) : "Outside data"}</td>
-                    <td data-label="Low tide">{formatSlotTime(slot.low, day.key)}</td>
-                    <td data-label="Above 0 m after">{slot.endKnown ? formatSlotTime(slot.end, day.key) : "Outside data"}</td>
+                    <td data-label="Estimated opening">{slot.startKnown ? formatSlotTime(slot.start, day.key) : "Outside data"}</td>
+                    <td data-label="Low tide(s)">{slot.lows.length ? slot.lows.map((low) => formatSlotTime(low, day.key)).join(", ") : "None in available data"}</td>
+                    <td data-label="Estimated closing">{slot.endKnown ? formatSlotTime(slot.end, day.key) : "Outside data"}</td>
                     <td data-label="Duration">{slot.startKnown && slot.endKnown ? formatDuration(slot.durationMinutes) : "Unavailable"}</td>
                   </tr>
                 {/each}
@@ -599,7 +593,7 @@
           </table>
         </div>
       {:else}
-        <p class="schedule-message">No low tides with a predicted window at or below 0 m in this date range.</p>
+        <p class="schedule-message">No predicted period at or below {manifest.threshold_m.toFixed(2)} m MSL in this date range.</p>
       {/if}
     </section>
   {/if}
@@ -609,13 +603,13 @@
       <div>
         <p class="eyebrow">Cleggan tide predictions</p>
         <h2 id="chart-title">Tide level</h2>
-        <p class="range-caption">Green shading shows levels at or below the provisional 0 m MSL threshold. Neap and spring lines use available predictions over the next 30 days.</p>
+        <p class="range-caption">Green shading shows levels at or below the provisional {manifest?.threshold_m.toFixed(2) ?? "0.63"} m MSL threshold. Neap and spring lines use available predictions over the next 30 days.</p>
       </div>
     </div>
     <div class="legend" aria-label="Chart legend">
       <span><i class="legend-line"></i> Predicted tide</span>
       <span><i class="legend-window"></i> At or below threshold</span>
-      <span><i class="legend-threshold"></i> 0 m MSL threshold</span>
+      <span><i class="legend-threshold"></i> {manifest?.threshold_m.toFixed(2) ?? "0.63"} m MSL threshold</span>
       <span><i class="legend-reference"></i> Neap / spring levels</span>
       <span><i class="legend-now"></i> Current time</span>
     </div>
@@ -632,7 +626,10 @@
         Supplied Cleggan predictions are in metres relative to mean sea level (MSL). The source
         timestamps are assumed to be UTC and displayed in Irish local time, including daylight
         saving. Windows are interpolated from 15-minute samples; low tide times come from the
-        supplied high/low file. The data ends on 31 December 2030.
+        supplied high/low file. The threshold is based on one reported opening on 5 December
+        2026; it predicted an earlier closing than the reported estimate that day, but this
+        does not establish a safety margin. Pressure and weather are not accounted for.
+        The data ends on 31 December 2030.
       </p>
     </footer>
   {/if}
