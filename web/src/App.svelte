@@ -13,6 +13,7 @@
   import type { ECharts, EChartsOption } from "echarts/core";
   import { CanvasRenderer } from "echarts/renderers";
   import { findWindows, type Point, type TideWindow } from "./tide";
+  import { formatIrishTime, localDateToUtc, timezone } from "./irish-time";
 
   use([
     LineChart,
@@ -25,7 +26,6 @@
     CanvasRenderer,
   ]);
 
-  const timezone = "Europe/Dublin";
   const baseUrl = import.meta.env.BASE_URL;
 
   interface Chunk {
@@ -103,38 +103,6 @@
     return new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   }
 
-  function localDateToUtc(dateText: string): number {
-    const [year, month, day] = dateText.split("-").map(Number);
-    const localAsUtc = Date.UTC(year, month - 1, day);
-    let result = localAsUtc;
-    const formatter = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const parts = Object.fromEntries(
-        formatter.formatToParts(new Date(result)).map((part) => [part.type, part.value]),
-      );
-      const representedAsUtc = Date.UTC(
-        Number(parts.year),
-        Number(parts.month) - 1,
-        Number(parts.day),
-        Number(parts.hour),
-        Number(parts.minute),
-        Number(parts.second),
-      );
-      result = localAsUtc - (representedAsUtc - result);
-    }
-    return result;
-  }
-
   function addCalendarDays(dateText: string, count: number): string {
     const [year, month, day] = dateText.split("-").map(Number);
     const result = new Date(Date.UTC(year, month - 1, day + count));
@@ -159,29 +127,13 @@
     }).format(new Date(localDateToUtc(dateText)));
   }
 
-  function formatTime(value: number | string, includeDate = false): string {
-    const date = new Date(value);
-    return new Intl.DateTimeFormat("en-IE", {
-      timeZone: timezone,
-      ...(includeDate ? { weekday: "short", day: "numeric", month: "short" } : {}),
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    }).format(date);
-  }
-
   function formatSlotTime(value: number, lowDay: string): string {
     const rounded = Math.round(value / 60_000) * 60_000;
-    return localDateKey(rounded) === lowDay ? formatTime(rounded) : formatTime(rounded, true);
+    return formatIrishTime(rounded, localDateKey(rounded) !== lowDay);
   }
 
   function formatAxisTime(value: number): string {
-    return new Intl.DateTimeFormat("en-IE", {
-      timeZone: timezone,
-      ...(daysToShow > 1 ? { day: "numeric", month: "short" } : {}),
-      hour: "numeric",
-      hour12: true,
-    }).format(new Date(value));
+    return formatIrishTime(value, daysToShow > 1, false);
   }
 
   function getChunk(chunk: Chunk): Promise<TideChunk> {
@@ -335,7 +287,7 @@
         formatter: (items) => {
           const item = Array.isArray(items) ? items[0] : items;
           const value = Number(item?.value?.[1]);
-          return `${formatTime(Number(item?.value?.[0]), true)}<br/>${value.toFixed(3)} m`;
+          return `${formatIrishTime(Number(item?.value?.[0]), true)}<br/>${value.toFixed(3)} m`;
         },
       },
       xAxis: {
@@ -523,7 +475,7 @@
     </div>
     <div class="clock-card">
       <span>Irish local time</span>
-      <strong>{formatTime(nowMs, true)}</strong>
+      <strong>{formatIrishTime(nowMs, true)}</strong>
     </div>
   </header>
 
@@ -551,6 +503,7 @@
             {formatDateLabel(selectedDay)} to
             {formatDateLabel(addCalendarDays(selectedDay, daysToShow - 1))}
           </p>
+          <p class="range-caption">Irish local time: GMT (UTC) in winter and Irish Standard Time (UTC+1) in summer. Each time shows its offset, including when clocks change. Source times are assumed UTC; summer timing is not yet verified.</p>
         </div>
         <div class="controls">
         <label>
@@ -644,8 +597,9 @@
     <footer>
       <p>
         Supplied Cleggan predictions are in metres relative to mean sea level (MSL). The source
-        timestamps are assumed to be UTC and displayed in Irish local time, including daylight
-        saving. Windows are interpolated from 15-minute samples; low tide times come from the
+        timestamps are assumed to be UTC; this assumption has not been verified in summer.
+        Times are displayed in Irish local time: UTC in winter and UTC+1 in summer.
+        Windows are interpolated from 15-minute samples; low tide times come from the
         supplied high/low file. The adjusted level is based on one reported opening and rough
         allowances; it does not use current weather or water levels and is not a safety guarantee.
         The data ends on 31 December 2030.
