@@ -37,6 +37,11 @@
   interface Manifest {
     timezone: string;
     threshold_m: number;
+    allowances: {
+      observed_opening_level_m: number;
+      calibration_pressure_m: number;
+      water_level_m: number;
+    };
     forecast: {
       start_ms: number;
       end_ms: number;
@@ -523,10 +528,10 @@
   </header>
 
   <aside class="safety-notice">
-    <strong>These are not safe crossing times.</strong> The 0.63 m MSL threshold is a tentative
-    estimate from one observation, not a verified strand level. Tides at Omey may differ from Cleggan; weather,
-    waves and other conditions can change water levels. Check local guidance and current conditions,
-    allow a generous safety margin, and never rely on this planner alone.
+    <strong>These are not safe crossing times.</strong> Water can cover the strand earlier or stay
+    higher for longer than shown, especially in stormy weather. The estimate is based on one
+    observation and is not a live forecast. Check local advice and conditions, leave plenty of
+    time, and never rely on this planner alone.
   </aside>
 
   {#if manifest}
@@ -564,7 +569,7 @@
       {:else if errorMessage}
         <p class="schedule-message error-message" role="alert">{errorMessage}</p>
       {:else if crossingDays.length}
-        <p class="range-caption">Periods at or below {manifest.threshold_m.toFixed(2)} m MSL, grouped by opening date or the selected start date if already open. A period can contain multiple low tides. Times are estimates, not crossing advice.</p>
+        <p class="range-caption">These times include extra room for higher water, but that cannot guarantee a safe crossing. Grouped by opening date or the selected start date if already open; a period can contain multiple low tides.</p>
         <div class="table-wrap">
           <table class="schedule-table">
             <thead>
@@ -593,8 +598,23 @@
           </table>
         </div>
       {:else}
-        <p class="schedule-message">No predicted period at or below {manifest.threshold_m.toFixed(2)} m MSL in this date range.</p>
+        <p class="schedule-message">No estimated low-water period after the allowance in this date range.</p>
       {/if}
+      <details class="allowance-info">
+        <summary><span class="info-icon" aria-hidden="true">i</span> Why is extra room included?</summary>
+        <p>
+          Stormy weather can push water higher and waves can wash over the strand. Water levels
+          also change with the seasons and from year to year. We have allowed for some extra water,
+          but it is only a rough estimate and may not be enough, especially in a storm. There is
+          no live weather or water-level check here. Ask locally and check conditions before crossing.
+        </p>
+        <p>
+          The estimate uses {manifest.allowances.water_level_m.toFixed(2)} m of extra room and
+          another {manifest.allowances.calibration_pressure_m.toFixed(2)} m because air pressure
+          was unusually high during the single reported opening. These amounts have not been
+          verified at Omey and cannot guarantee safety.
+        </p>
+      </details>
     </section>
   {/if}
 
@@ -603,13 +623,13 @@
       <div>
         <p class="eyebrow">Cleggan tide predictions</p>
         <h2 id="chart-title">Tide level</h2>
-        <p class="range-caption">Green shading shows levels at or below the provisional {manifest?.threshold_m.toFixed(2) ?? "0.63"} m MSL threshold. Neap and spring lines use available predictions over the next 30 days.</p>
+        <p class="range-caption">Green shading shows predicted tide below the adjusted level. Neap and spring lines use available predictions over the next 30 days.</p>
       </div>
     </div>
     <div class="legend" aria-label="Chart legend">
       <span><i class="legend-line"></i> Predicted tide</span>
       <span><i class="legend-window"></i> At or below threshold</span>
-      <span><i class="legend-threshold"></i> {manifest?.threshold_m.toFixed(2) ?? "0.63"} m MSL threshold</span>
+      <span><i class="legend-threshold"></i> Adjusted level{manifest ? ` ${manifest.threshold_m.toFixed(2)} m MSL` : ""}</span>
       <span><i class="legend-reference"></i> Neap / spring levels</span>
       <span><i class="legend-now"></i> Current time</span>
     </div>
@@ -626,9 +646,8 @@
         Supplied Cleggan predictions are in metres relative to mean sea level (MSL). The source
         timestamps are assumed to be UTC and displayed in Irish local time, including daylight
         saving. Windows are interpolated from 15-minute samples; low tide times come from the
-        supplied high/low file. The threshold is based on one reported opening on 5 December
-        2026; it predicted an earlier closing than the reported estimate that day, but this
-        does not establish a safety margin. Pressure and weather are not accounted for.
+        supplied high/low file. The adjusted level is based on one reported opening and rough
+        allowances; it does not use current weather or water levels and is not a safety guarantee.
         The data ends on 31 December 2030.
       </p>
     </footer>

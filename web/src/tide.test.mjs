@@ -10,7 +10,7 @@ test("interpolates falling and rising crossings around low water", () => {
   ]);
 });
 
-test("the provisional threshold reproduces the reported December opening and earlier closure", () => {
+test("the unadjusted opening level matches the reported December opening", () => {
   const rows = readFileSync(new URL("../../Cleggan_-10.14_53.57_tide_ts.csv", import.meta.url), "utf8")
     .split(/\r?\n/)
     .filter((line) => line.startsWith("2026-12-05 "));
@@ -24,6 +24,12 @@ test("the provisional threshold reproduces the reported December opening and ear
   assert.ok(close && open);
   assert.ok(Math.abs(close.end - Date.parse("2026-12-05T13:01:00Z")) < 60_000);
   assert.ok(Math.abs(open.start - Date.parse("2026-12-05T16:50:00Z")) < 60_000);
+  const adjusted = findWindows(points, -0.11);
+  const adjustedClose = adjusted.find((window) => window.end > Date.parse("2026-12-05T10:00:00Z"));
+  const adjustedOpen = adjusted.find((window) => window.start > Date.parse("2026-12-05T14:00:00Z"));
+  assert.ok(adjustedClose && adjustedOpen);
+  assert.ok(Math.abs(adjustedClose.end - Date.parse("2026-12-05T11:40:00Z")) < 60_000);
+  assert.ok(Math.abs(adjustedOpen.start - Date.parse("2026-12-05T18:05:00Z")) < 60_000);
 });
 
 test("a below-threshold period can last across multiple low tides", () => {
