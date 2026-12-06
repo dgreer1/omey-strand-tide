@@ -5,15 +5,15 @@ import { findWindows } from "./tide.ts";
 import { formatIrishTime, localDateToUtc } from "./irish-time.ts";
 
 test("Irish local times show the correct winter and summer UTC offsets", () => {
-  assert.match(formatIrishTime("2026-12-05T08:48:00Z"), /8:48.*UTC$/);
+  assert.match(formatIrishTime("2026-12-05T08:48:00Z"), /8:48.*UTC\+0$/);
   assert.match(formatIrishTime("2026-07-16T00:23:00Z"), /1:23.*UTC\+1$/);
 });
 
 test("clock changes show the correct offset and local-day length", () => {
-  assert.match(formatIrishTime("2027-03-28T00:30:00Z"), /12:30.*UTC$/);
+  assert.match(formatIrishTime("2027-03-28T00:30:00Z"), /12:30.*UTC\+0$/);
   assert.match(formatIrishTime("2027-03-28T01:30:00Z"), /2:30.*UTC\+1$/);
   assert.match(formatIrishTime("2026-10-25T00:30:00Z"), /1:30.*UTC\+1$/);
-  assert.match(formatIrishTime("2026-10-25T01:30:00Z"), /1:30.*UTC$/);
+  assert.match(formatIrishTime("2026-10-25T01:30:00Z"), /1:30.*UTC\+0$/);
   assert.equal(localDateToUtc("2027-03-29") - localDateToUtc("2027-03-28"), 23 * 3_600_000);
   assert.equal(localDateToUtc("2026-10-26") - localDateToUtc("2026-10-25"), 25 * 3_600_000);
 });

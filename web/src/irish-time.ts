@@ -50,5 +50,5 @@ export function formatIrishTime(
     timeZoneName: "shortOffset",
   }).formatToParts(date).find((part) => part.type === "timeZoneName")?.value;
   if (!offset) throw new Error("Could not determine the Irish time offset.");
-  return `${time} ${offset.replace("GMT", "UTC")}`;
+  return `${time} ${offset === "GMT" ? "UTC+0" : offset.replace("GMT", "UTC")}`;
 }
