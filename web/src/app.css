@@ -236,17 +236,14 @@ h1 span {
 }
 
 .schedule-table tbody .day-row th {
-  padding: 10px 14px;
-  border-top: 1px solid #e6e9e9;
-  color: #294d6a;
-  background: #eef2f3;
+  padding: 10px 14px 10px 10px;
+  border-left: 4px solid #315f85;
+  border-bottom: 1px solid #aebfc9;
+  color: #203b54;
+  background: #e5ecef;
   font-size: 0.82rem;
   font-weight: 700;
   text-align: left;
-}
-
-.schedule-table tbody:first-of-type .day-row th {
-  border-top: 0;
 }
 
 .schedule-table .sailing-row td {
@@ -381,8 +378,7 @@ footer p {
   }
 
   .schedule-table tbody .day-row th {
-    padding: 9px 10px;
-    border: 0;
+    padding: 9px 10px 9px 6px;
     border-radius: 9px 9px 0 0;
   }
 
