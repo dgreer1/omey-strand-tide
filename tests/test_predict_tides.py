@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import unittest
@@ -22,7 +23,18 @@ class ClegganDataTests(unittest.TestCase):
             manifest = build_forecast(root / "out", series, events)
             first, second = manifest["forecast"]["chunks"]
             self.assertEqual(second["start_ms"] - first["end_ms"], 900_000)
-            self.assertEqual(manifest["threshold_m"], -0.11)
+            source = Path(__file__).resolve().parents[1] / "Cleggan_-10.14_53.57_tide_ts.csv"
+            with source.open(encoding="utf-8-sig", newline="") as tide_file:
+                levels = {
+                    row["time"]: float(row["tide_m"])
+                    for row in csv.DictReader(tide_file)
+                    if row["time"] in ("2026-12-07 14:45:00", "2026-12-07 15:00:00")
+                }
+            at_closing = levels["2026-12-07 14:45:00"] + (
+                levels["2026-12-07 15:00:00"] - levels["2026-12-07 14:45:00"]
+            ) / 15
+            self.assertAlmostEqual(manifest["threshold_m"], at_closing, places=4)
+            self.assertNotIn("allowances", manifest)
             self.assertEqual(json.loads((root / "out" / first["file"]).read_text())["levels_m"], [-0.5])
             self.assertEqual(json.loads((root / "out" / "events.json").read_text())["events"][0]["time"],
                              "2026-07-31T23:50:00+00:00")

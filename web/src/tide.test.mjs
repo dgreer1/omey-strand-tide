@@ -47,6 +47,20 @@ test("the unadjusted opening level matches the reported December opening", () =>
   assert.ok(Math.abs(adjustedOpen.start - Date.parse("2026-12-05T18:05:00Z")) < 60_000);
 });
 
+test("the recalibrated level reproduces the reported 7 December closing", () => {
+  const rows = readFileSync(new URL("../../Cleggan_-10.14_53.57_tide_ts.csv", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("2026-12-07 "));
+  const points = rows.map((row) => {
+    const [time, level] = row.split(",");
+    return { time: Date.parse(`${time.replace(" ", "T")}Z`), level: Number(level) };
+  });
+  const closing = findWindows(points, 0.7866).find((window) =>
+    window.end > Date.parse("2026-12-07T12:00:00Z"));
+  assert.ok(closing && closing.endKnown);
+  assert.ok(Math.abs(closing.end - Date.parse("2026-12-07T14:46:00Z")) < 1_000);
+});
+
 test("a below-threshold period can last across multiple low tides", () => {
   const rows = readFileSync(new URL("../../Cleggan_-10.14_53.57_tide_ts.csv", import.meta.url), "utf8")
     .split(/\r?\n/)

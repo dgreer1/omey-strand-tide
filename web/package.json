@@ -12,7 +12,6 @@
     "test": "node --experimental-strip-types --test src/tide.test.mjs"
   },
   "dependencies": {
-    "echarts": "6.1.0",
     "svelte": "5.59.1"
   },
   "devDependencies": {

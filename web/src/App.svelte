@@ -1,30 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { init, use } from "echarts/core";
-  import { LineChart } from "echarts/charts";
-  import {
-    DataZoomComponent,
-    GridComponent,
-    MarkAreaComponent,
-    MarkLineComponent,
-    MarkPointComponent,
-    TooltipComponent,
-  } from "echarts/components";
-  import type { ECharts, EChartsOption } from "echarts/core";
-  import { CanvasRenderer } from "echarts/renderers";
   import { findWindows, type Point, type TideWindow } from "./tide";
   import { formatIrishTime, localDateToUtc, timezone } from "./irish-time";
-
-  use([
-    LineChart,
-    DataZoomComponent,
-    GridComponent,
-    MarkAreaComponent,
-    MarkLineComponent,
-    MarkPointComponent,
-    TooltipComponent,
-    CanvasRenderer,
-  ]);
 
   const baseUrl = import.meta.env.BASE_URL;
 
@@ -37,11 +14,6 @@
   interface Manifest {
     timezone: string;
     threshold_m: number;
-    allowances: {
-      observed_opening_level_m: number;
-      calibration_pressure_m: number;
-      water_level_m: number;
-    };
     forecast: {
       start_ms: number;
       end_ms: number;
@@ -77,24 +49,13 @@
     slots: CrossingSlot[];
   }
 
-  interface TideReferenceLine {
-    name: string;
-    level: number;
-    color: string;
-  }
-
-  let chartElement: HTMLDivElement;
-  let chart: ECharts | undefined;
   let manifest: Manifest | undefined;
   let events: TideEvent[] = [];
   let selectedDay = todayInIreland();
   let daysToShow = 3;
   let loading = true;
   let errorMessage = "";
-  let visiblePoints: Point[] = [];
-  let visibleEvents: TideEvent[] = [];
   let crossingDays: CrossingDay[] = [];
-  let referenceLines: TideReferenceLine[] = [];
   let nowMs = Date.now();
   const chunkCache = new Map<string, Promise<TideChunk>>();
   let refreshId = 0;
@@ -130,10 +91,6 @@
   function formatSlotTime(value: number, lowDay: string): string {
     const rounded = Math.round(value / 60_000) * 60_000;
     return formatIrishTime(rounded, localDateKey(rounded) !== lowDay);
-  }
-
-  function formatAxisTime(value: number): string {
-    return formatIrishTime(value, daysToShow > 1, false);
   }
 
   function getChunk(chunk: Chunk): Promise<TideChunk> {
@@ -202,182 +159,7 @@
     return hours ? `${hours}h ${remainingMinutes}m` : `${remainingMinutes}m`;
   }
 
-  function getReferenceLines(start: number, days: number): TideReferenceLine[] {
-    const referenceEnd = localDateToUtc(addCalendarDays(selectedDay, Math.max(days, 30)));
-    const referenceEvents = events.filter((event) => {
-      const eventTime = new Date(event.time).getTime();
-      return eventTime >= start && eventTime <= referenceEnd;
-    });
-    const highs = referenceEvents
-      .filter((event) => event.type === "high")
-      .map((event) => event.level_m);
-    const lows = referenceEvents
-      .filter((event) => event.type === "low")
-      .map((event) => event.level_m);
-    if (!highs.length || !lows.length) return [];
-
-    return [
-      { name: "Spring high", level: Math.max(...highs), color: "#b86f36" },
-      { name: "Neap high", level: Math.min(...highs), color: "#d19a43" },
-      { name: "Neap low", level: Math.max(...lows), color: "#71879a" },
-      { name: "Spring low", level: Math.min(...lows), color: "#35677d" },
-    ];
-  }
-
-  function downsampleForChart(points: Point[], threshold: number): Point[] {
-    if (points.length <= 1800) return points;
-
-    const targetCount = Math.max(300, ((chart?.getWidth() ?? 0) - 80) * 2);
-    const stride = Math.ceil(points.length / targetCount);
-    const indices = new Set<number>([0, points.length - 1]);
-    for (let index = 0; index < points.length; index += stride) indices.add(index);
-
-    for (let index = 1; index < points.length; index += 1) {
-      const previous = points[index - 1].level;
-      const current = points[index].level;
-      if ((previous < threshold && current >= threshold) || (previous >= threshold && current < threshold)) {
-        indices.add(index - 1);
-        indices.add(index);
-      }
-    }
-
-    for (const event of visibleEvents) {
-      const step = (points[1]?.time ?? points[0].time) - points[0].time;
-      const index = Math.round((new Date(event.time).getTime() - points[0].time) / step);
-      if (index >= 0 && index < points.length) indices.add(index);
-    }
-
-    return [...indices]
-      .sort((left, right) => left - right)
-      .map((index) => points[index]);
-  }
-
-  function renderChart(): void {
-    if (!chart || !manifest || !visiblePoints.length) return;
-    const chartPoints = downsampleForChart(visiblePoints, manifest.threshold_m);
-    const highLowPoints = (daysToShow <= 7 ? visibleEvents : []).map((event) => ({
-      name: event.type === "high" ? "High" : "Low",
-      coord: [new Date(event.time).getTime(), event.level_m],
-      value: event.type === "high" ? "High" : "Low",
-      itemStyle: { color: event.type === "high" ? "#dfa96e" : "#a8bfce" },
-      label: { position: event.type === "high" ? "top" : "bottom" },
-    }));
-    const belowThresholdData = chartPoints.map((point) => [
-      point.time,
-      Math.min(point.level, manifest.threshold_m),
-    ]);
-    let minLevel = manifest.threshold_m;
-    let maxLevel = manifest.threshold_m;
-    for (const point of visiblePoints) {
-      minLevel = Math.min(minLevel, point.level);
-      maxLevel = Math.max(maxLevel, point.level);
-    }
-    for (const reference of referenceLines) {
-      minLevel = Math.min(minLevel, reference.level);
-      maxLevel = Math.max(maxLevel, reference.level);
-    }
-    const levelPadding = Math.max((maxLevel - minLevel) * 0.12, 0.12);
-
-    const option: EChartsOption = {
-      animation: false,
-      grid: { left: 64, right: 24, top: 34, bottom: 82 },
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "cross" },
-        formatter: (items) => {
-          const item = Array.isArray(items) ? items[0] : items;
-          const value = Number(item?.value?.[1]);
-          return `${formatIrishTime(Number(item?.value?.[0]), true)}<br/>${value.toFixed(3)} m`;
-        },
-      },
-      xAxis: {
-        type: "time",
-        min: visiblePoints[0].time,
-        max: visiblePoints[visiblePoints.length - 1].time,
-        axisLabel: {
-          formatter: (value: number) => formatAxisTime(value),
-          hideOverlap: true,
-        },
-        splitLine: { show: false },
-      },
-      yAxis: {
-        type: "value",
-        name: "Water level (m MSL)",
-        min: minLevel - levelPadding,
-        max: maxLevel + levelPadding,
-        splitNumber: 5,
-        axisLabel: { formatter: (value: number) => value.toFixed(1) },
-        splitLine: { lineStyle: { color: "#e4e6e5" } },
-      },
-      dataZoom: [
-        { type: "inside", xAxisIndex: 0, filterMode: "none" },
-        { type: "slider", xAxisIndex: 0, height: 22, bottom: 24, brushSelect: false },
-      ],
-      series: [
-        {
-          name: "Predicted tide",
-          type: "line",
-          z: 3,
-          showSymbol: false,
-          data: chartPoints.map((point) => [point.time, point.level]),
-          lineStyle: { color: "#315f85", width: 2.5 },
-          markLine: {
-            symbol: ["none", "none"],
-            data: [
-              {
-                yAxis: manifest.threshold_m,
-                name: "Crossing threshold",
-                lineStyle: { color: "#c35b3b", type: "dashed", width: 2 },
-                label: {
-                  formatter: `Threshold ${manifest.threshold_m.toFixed(2)} m`,
-                  position: "insideStartTop",
-                },
-              },
-              {
-                xAxis: nowMs,
-                name: "Now",
-                lineStyle: { color: "#273642", width: 2 },
-                label: { formatter: "Now" },
-              },
-              ...referenceLines.map((reference) => ({
-                yAxis: reference.level,
-                name: reference.name,
-                lineStyle: { color: reference.color, type: "dotted" as const, width: 1.5 },
-                label: {
-                  formatter: `${reference.name} ${reference.level.toFixed(2)} m`,
-                  position: "insideStartTop" as const,
-                },
-              })),
-            ],
-          },
-          markPoint: {
-            symbolSize: 30,
-            label: {
-              color: "#18343d",
-              fontSize: 9,
-              fontWeight: 700,
-              formatter: "{b}",
-            },
-            data: highLowPoints,
-          },
-        },
-        {
-          name: "Water below threshold",
-          type: "line",
-          z: 2,
-          showSymbol: false,
-          data: belowThresholdData,
-          lineStyle: { opacity: 0 },
-          areaStyle: { color: "rgba(194, 169, 113, 0.40)", origin: manifest.threshold_m },
-          silent: true,
-          tooltip: { show: false },
-        },
-      ],
-    };
-    chart.setOption(option, true);
-  }
-
-  async function refreshChart(): Promise<void> {
+  async function refreshSchedule(): Promise<void> {
     if (!manifest) return;
     const requestId = ++refreshId;
     loading = true;
@@ -394,7 +176,6 @@
       }
       let windowStart = Math.max(manifest.forecast.start_ms, start - 86_400_000);
       let windowEnd = Math.min(manifest.forecast.end_ms, end + 86_400_000);
-      const chartPoints = await loadRange(start, end);
       let windowPoints = await loadRange(windowStart, windowEnd);
       while (windowPoints.length) {
         const extendStart = windowPoints[0].level <= manifest.threshold_m && windowStart > manifest.forecast.start_ms;
@@ -405,17 +186,10 @@
         windowPoints = await loadRange(windowStart, windowEnd);
       }
       if (requestId !== refreshId) return;
-      visiblePoints = chartPoints;
-      visibleEvents = events.filter((event) => {
-        const eventTime = new Date(event.time).getTime();
-        return eventTime >= start && eventTime < end;
-      });
       crossingDays = makeCrossingDays(findWindows(windowPoints, manifest.threshold_m), start, end);
-      referenceLines = getReferenceLines(start, daysToShow);
-      if (!visiblePoints.length) {
+      if (!windowPoints.length) {
         errorMessage = "No tide data is available for this date range.";
       }
-      renderChart();
     } catch (error) {
       if (requestId !== refreshId) return;
       errorMessage = error instanceof Error ? error.message : "Could not load the tide forecast.";
@@ -425,12 +199,8 @@
   }
 
   onMount(() => {
-    chart = init(chartElement, undefined, { renderer: "canvas" });
-    const resizeObserver = new ResizeObserver(() => chart?.resize());
-    resizeObserver.observe(chartElement);
     const timer = window.setInterval(() => {
       nowMs = Date.now();
-      renderChart();
     }, 30_000);
 
     void (async () => {
@@ -445,7 +215,7 @@
         manifest = (await manifestResponse.json()) as Manifest;
         const eventData = (await eventsResponse.json()) as { events: TideEvent[] };
         events = eventData.events;
-        await refreshChart();
+        await refreshSchedule();
       } catch (error) {
         errorMessage = error instanceof Error ? error.message : "Could not initialize the tide viewer.";
       } finally {
@@ -455,8 +225,6 @@
 
     return () => {
       window.clearInterval(timer);
-      resizeObserver.disconnect();
-      chart?.dispose();
     };
   });
 </script>
@@ -480,12 +248,17 @@
   </header>
 
   <aside class="safety-notice">
-    <strong>These are not safe crossing times.</strong> Water can cover the strand earlier or stay
-    higher for longer than shown, especially in stormy weather. The estimate is based on one
-    observation and is not a live forecast. Check local advice and conditions, leave plenty of
-    time, and never rely on this planner alone.
+    <strong>These are experimental estimates, not safe crossing times.</strong> No safety margin
+    is included. Water can cover the strand earlier or stay higher for longer than shown,
+    especially in stormy weather. This is not a live forecast. Check local advice and conditions,
+    allow plenty of time, and never rely on this planner alone.
   </aside>
 
+  {#if !manifest}
+    <p class:error-message={!!errorMessage} class="schedule-message" role={errorMessage ? "alert" : "status"}>
+      {errorMessage || "Loading tide predictions…"}
+    </p>
+  {/if}
   {#if manifest}
     <section class="planner-card" aria-labelledby="schedule-title">
       <div class="planner-toolbar">
@@ -508,11 +281,11 @@
         <div class="controls">
         <label>
           <span>Start date</span>
-          <input type="date" bind:value={selectedDay} on:change={refreshChart} />
+          <input type="date" bind:value={selectedDay} on:change={refreshSchedule} />
         </label>
         <label>
           <span>Number of days (1–30)</span>
-          <input type="number" min="1" max="30" step="1" bind:value={daysToShow} on:change={refreshChart} />
+          <input type="number" min="1" max="30" step="1" bind:value={daysToShow} on:change={refreshSchedule} />
         </label>
       </div>
       </div>
@@ -522,7 +295,7 @@
       {:else if errorMessage}
         <p class="schedule-message error-message" role="alert">{errorMessage}</p>
       {:else if crossingDays.length}
-        <p class="range-caption">These times include extra room for higher water, but that cannot guarantee a safe crossing. Grouped by opening date or the selected start date if already open; a period can contain multiple low tides.</p>
+        <p class="range-caption">No safety margin is included. Grouped by opening date or the selected start date if already open; a period can contain multiple low tides.</p>
         <div class="table-wrap">
           <table class="schedule-table">
             <thead>
@@ -551,47 +324,23 @@
           </table>
         </div>
       {:else}
-        <p class="schedule-message">No estimated low-water period after the allowance in this date range.</p>
+        <p class="schedule-message">No estimated low-water period in this date range.</p>
       {/if}
       <details class="allowance-info">
-        <summary><span class="info-icon" aria-hidden="true">i</span> Why is extra room included?</summary>
+        <summary><span class="info-icon" aria-hidden="true">i</span> How are these times estimated?</summary>
         <p>
-          Stormy weather can push water higher and waves can wash over the strand. Water levels
-          also change with the seasons and from year to year. We have allowed for some extra water,
-          but it is only a rough estimate and may not be enough, especially in a storm. There is
-          no live weather or water-level check here. Ask locally and check conditions before crossing.
+          These experimental times are based on the reported 2:46 p.m. closing on 7 December 2026
+          and predicted Cleggan tides. They are intended for comparison with further observations,
+          not for planning a safe crossing. The opening time is not independently calibrated.
         </p>
         <p>
-          The estimate uses {manifest.allowances.water_level_m.toFixed(2)} m of extra room and
-          another {manifest.allowances.calibration_pressure_m.toFixed(2)} m because air pressure
-          was unusually high during the single reported opening. These amounts have not been
-          verified at Omey and cannot guarantee safety.
+          Storms, waves, air pressure, seasonal changes and shifting sand can affect when the
+          strand is covered. No allowance for these effects or live weather or water-level check
+          is included. Ask locally and check conditions before crossing.
         </p>
       </details>
     </section>
   {/if}
-
-  <section class="graph-card" aria-labelledby="chart-title">
-    <div class="graph-heading">
-      <div>
-        <p class="eyebrow">Cleggan tide predictions</p>
-        <h2 id="chart-title">Tide level</h2>
-        <p class="range-caption">Sand-coloured shading shows predicted tide below the adjusted level. Neap and spring lines use available predictions over the next 30 days.</p>
-      </div>
-    </div>
-    <div class="legend" aria-label="Chart legend">
-      <span><i class="legend-line"></i> Predicted tide</span>
-      <span><i class="legend-window"></i> At or below threshold</span>
-      <span><i class="legend-threshold"></i> Adjusted level{manifest ? ` ${manifest.threshold_m.toFixed(2)} m MSL` : ""}</span>
-      <span><i class="legend-reference"></i> Neap / spring levels</span>
-      <span><i class="legend-now"></i> Current time</span>
-    </div>
-    <div class="chart-wrap">
-      <div bind:this={chartElement} class="chart" role="img" aria-label="Interactive predicted tide chart"></div>
-      {#if loading}<div class="loading-overlay">Loading tide predictions…</div>{/if}
-      {#if errorMessage}<div class="message-overlay" role="alert">{errorMessage}</div>{/if}
-    </div>
-  </section>
 
   {#if manifest}
     <footer>
@@ -600,8 +349,8 @@
         timestamps are assumed to be UTC; this assumption has not been verified in summer.
         Times are displayed in Irish local time: UTC in winter and UTC+1 in summer.
         Windows are interpolated from 15-minute samples; low tide times come from the
-        supplied high/low file. The adjusted level is based on one reported opening and rough
-        allowances; it does not use current weather or water levels and is not a safety guarantee.
+        supplied high/low file. The provisional level is based on one reported closing, with
+        no safety margin; it does not use current weather or water levels and is not a safety guarantee.
         The data ends on 31 December 2030.
       </p>
     </footer>

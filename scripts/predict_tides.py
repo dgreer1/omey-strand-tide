@@ -11,9 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SERIES = ROOT / "Cleggan_-10.14_53.57_tide_ts.csv"
 EVENTS = ROOT / "Cleggan_-10.14_53.57_tides_hilo.csv"
 STEP = timedelta(minutes=15)
-OBSERVED_OPENING_LEVEL_M = 0.63
-CALIBRATION_PRESSURE_ALLOWANCE_M = 0.24
-WATER_LEVEL_ALLOWANCE_M = 0.50
+OBSERVED_CLOSING_LEVEL_M = 0.7866
 
 
 def read_csv(path: Path, fields: list[str]) -> list[dict[str, str]]:
@@ -83,14 +81,7 @@ def build_forecast(output_dir: Path, series_path: Path = SERIES, events_path: Pa
     (output_dir / "events.json").write_text(json.dumps({"events": events}, separators=(",", ":")), encoding="utf-8")
     manifest = {
         "timezone": "Europe/Dublin",
-        "threshold_m": round(
-            OBSERVED_OPENING_LEVEL_M - CALIBRATION_PRESSURE_ALLOWANCE_M - WATER_LEVEL_ALLOWANCE_M, 2
-        ),
-        "allowances": {
-            "observed_opening_level_m": OBSERVED_OPENING_LEVEL_M,
-            "calibration_pressure_m": CALIBRATION_PRESSURE_ALLOWANCE_M,
-            "water_level_m": WATER_LEVEL_ALLOWANCE_M,
-        },
+        "threshold_m": OBSERVED_CLOSING_LEVEL_M,
         "forecast": {
             "start_ms": int(first.timestamp() * 1000),
             "end_ms": int(previous.timestamp() * 1000),
